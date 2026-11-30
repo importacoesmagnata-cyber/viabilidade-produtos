@@ -116,6 +116,18 @@ select.sort{padding:9px 12px;border:1px solid var(--line);border-radius:12px;bac
 .minis .l{font-size:11px;color:#b9b5ac} .minis .v{font-weight:700;margin-top:2px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
 .toast.on{opacity:1;transform:translateX(-50%)}
+.switch{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--card);padding:8px 12px 8px 8px;border-radius:12px;cursor:pointer;font-weight:600;font-size:14px}
+.switch .tg{width:38px;height:22px;border-radius:99px;background:#d6d1c7;position:relative;transition:.2s;flex:none}
+.switch .tg::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.switch.on{border-color:var(--ok);background:var(--ok-soft);color:#0b6b3c}
+.switch.on .tg{background:var(--ok)} .switch.on .tg::after{left:19px}
+.banner{background:var(--ok-soft);color:#0b6b3c;border-radius:14px;padding:12px 16px;font-size:14px;font-weight:600;margin-bottom:16px;display:none}
+.banner.on{display:block}
+.compare{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.07);font-size:13px;color:#d6d2c9}
+.compare b{color:#fff}
+.checks{display:flex;flex-direction:column;gap:10px}
+.checks label{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
+.checks input{width:18px;height:18px;accent-color:var(--ok)}
 .bands{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
 @media (max-width:820px){.kpis{grid-template-columns:1fr 1fr}.kpi .v{font-size:22px}}
@@ -130,6 +142,7 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
       <div><h1>Viabilidade de Produtos</h1><p>Analise preço, taxas e lucro antes de comprar do fornecedor</p></div>
     </div>
     <div class="actions">
+      <button class="switch" id="btnIsencao" title="Zera as taxas isentas nos primeiros 30 dias"><span class="tg"></span><span>Isenção 30 dias</span></button>
       <button class="btn" id="btnImport" title="Importar planilha .xlsx">⬆ Importar planilha</button>
       <button class="btn" id="btnExport">⬇ Exportar Excel</button>
       <button class="btn" id="btnSettings">⚙ Taxas</button>
@@ -137,6 +150,7 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
     </div>
   </header>
 
+  <div class="banner" id="banner"></div>
   <section class="kpis" id="kpis"></section>
 
   <div class="toolbar">
@@ -222,6 +236,16 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
       <p class="hint" style="margin-top:10px">A partir de R$ 79 a tarifa fixa sai e entra o frete. Cada produto pode ter o seu frete.</p>
     </div>
     <div class="sec">
+      <h4>Isenção dos primeiros 30 dias</h4>
+      <div class="checks">
+        <label><input type="checkbox" id="s_isTarifa" /> Tarifa fixa por faixa (R$ 5,65 / 5,85 / 6,05)</label>
+        <label><input type="checkbox" id="s_isImp" /> Imposto</label>
+        <label><input type="checkbox" id="s_isCom" /> Comissão da categoria</label>
+        <label><input type="checkbox" id="s_isFrete" /> Frete (produtos a partir de R$ 79)</label>
+      </div>
+      <p class="hint" style="margin-top:10px">Marque o que fica zerado quando a chave “Isenção 30 dias” estiver ligada.</p>
+    </div>
+    <div class="sec">
       <h4>Padrões para novos produtos</h4>
       <div class="fields">
         <div class="f"><label>Imposto padrão</label><div class="inp"><input class="hs" id="s_imp" inputmode="decimal" /><span class="suf">%</span></div></div>
@@ -245,7 +269,7 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
 <script>
 (() => {
 const KEY = 'viab.produtos.v1', SKEY = 'viab.config.v1';
-const DEF = { b1:5.65, b2:5.85, b3:6.05, frete:0, imp:4, com:12, alvo:15 };
+const DEF = { b1:5.65, b2:5.85, b3:6.05, frete:0, imp:4, com:12, alvo:15, isencao:false, isTarifa:true, isImp:false, isCom:false, isFrete:false };
 const store = {
   get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
@@ -275,10 +299,14 @@ function band(p){
   if (p < 79) return {label:'R$ 50,00 a R$ 78,99', fee:cfg.b3, isFrete:false};
   return {label:'a partir de R$ 79', fee:null, isFrete:true};
 }
-function calc(it){
-  const p = num(it.venda), t = num(it.imposto)/100, c = num(it.comissao)/100, g = num(it.custo), e = num(it.vendas), cx = num(it.cx);
+function calc(it, isento){
+  const ex = isento === undefined ? cfg.isencao : isento;
+  const p = num(it.venda), g = num(it.custo), e = num(it.vendas), cx = num(it.cx);
+  const t = (ex && cfg.isImp) ? 0 : num(it.imposto)/100;
+  const c = (ex && cfg.isCom) ? 0 : num(it.comissao)/100;
+  const fee = pp => { const bb = band(pp); if (bb.isFrete) return (ex && cfg.isFrete) ? 0 : num(it.frete); return (ex && cfg.isTarifa) ? 0 : bb.fee; };
   const b = band(p);
-  const tarifa = b.isFrete ? num(it.frete) : b.fee;
+  const tarifa = fee(p);
   const imp = p*t, com = p*c;
   const liquido = p - imp - com;           // = K na planilha
   const lucro = liquido - tarifa - g;      // = P
@@ -287,13 +315,11 @@ function calc(it){
   const invest = cx * g;
   // preço mínimo para atingir a margem alvo (busca em centavos)
   let minPreco = null; const alvo = cfg.alvo/100;
-  for (let cents = 100; cents <= 5000000; cents += 1){
-    const pp = cents/100, bb = band(pp), tf = bb.isFrete ? num(it.frete) : bb.fee;
-    const l = pp*(1-t-c) - tf - g;
+  if (1-t-c-alvo > 0) for (let cents = 100; cents <= 5000000; cents += 1){
+    const pp = cents/100, l = pp*(1-t-c) - fee(pp) - g;
     if (l/pp >= alvo) { minPreco = pp; break; }
-    if (cents > 20000 && cents % 100 === 0 && (1-t-c-alvo) <= 0) break;
   }
-  return {p,imp,com,liquido,tarifa,lucro,margem,mensal,invest,band:b,minPreco,custo:g};
+  return {p,imp,com,liquido,tarifa,lucro,margem,mensal,invest,band:b,minPreco,custo:g,ex};
 }
 const statusKey = s => s==='APROVADO'?'APROVADO':s==='REPROVADO'?'REPROVADO':'NAO';
 const tone = m => !isFinite(m) ? '' : m >= cfg.alvo/100 ? 'pos' : m > 0 ? 'mid' : 'neg';
@@ -351,7 +377,13 @@ function renderList(){
       </div>
     </article>`; }).join('') + '</div>';
 }
-function renderAll(){ renderKpis(); renderChips(); renderList(); $('#fornList').innerHTML = [...new Set(items.map(i=>i.fornecedor).filter(Boolean))].map(f=>`<option value="${esc(f)}">`).join(''); }
+function renderIsencao(){
+  $('#btnIsencao').classList.toggle('on', !!cfg.isencao);
+  const itens = [cfg.isTarifa&&'tarifa fixa', cfg.isImp&&'imposto', cfg.isCom&&'comissão', cfg.isFrete&&'frete'].filter(Boolean);
+  $('#banner').classList.toggle('on', !!cfg.isencao);
+  $('#banner').innerHTML = itens.length ? `✓ Modo isenção ligado — calculando sem: ${itens.join(', ')}. Desligue a chave para ver os valores normais.` : '⚠ Modo isenção ligado, mas nenhuma taxa está marcada como isenta em ⚙ Taxas.';
+}
+function renderAll(){ renderIsencao(); renderKpis(); renderChips(); renderList(); $('#fornList').innerHTML = [...new Set(items.map(i=>i.fornecedor).filter(Boolean))].map(f=>`<option value="${esc(f)}">`).join(''); }
 
 /* ---------- Drawer ---------- */
 const F = ['nome','codigo','fornecedor','link','venda','custo','vendas','cx','imposto','comissao','frete','obs'];
@@ -373,7 +405,7 @@ function updateResult(){
   readDraft();
   const r = calc(draft), p = r.p;
   $('#freteWrap').style.display = r.band.isFrete ? '' : 'none';
-  $('#bandHint').innerHTML = p ? (r.band.isFrete ? `💡 Preço ${r.band.label}: em vez da tarifa fixa, entra o <b>frete</b>.` : `💡 Faixa ${r.band.label}: tarifa fixa de <b>${brl(r.tarifa)}</b>.`) : 'Preencha o valor de venda para ver a tarifa da faixa.';
+  $('#bandHint').innerHTML = p ? (r.band.isFrete ? `💡 Preço ${r.band.label}: em vez da tarifa fixa, entra o <b>frete</b>.` : (r.ex && cfg.isTarifa ? `💡 Faixa ${r.band.label}: tarifa fixa <b>isenta</b> (normal: ${brl(band(p).fee)}).` : `💡 Faixa ${r.band.label}: tarifa fixa de <b>${brl(r.tarifa)}</b>.`)) : 'Preencha o valor de venda para ver a tarifa da faixa.';
   const max = Math.max(p, 0.01), row = (k, v, color, start) => {
     const left = Math.max(0, start/max*100), wid = Math.min(100-left, Math.abs(v)/max*100);
     return `<div class="wf"><span class="k">${k}</span><div class="t"><span style="left:${left}%;width:${wid}%;background:${color}"></span></div><span class="n">${v<0?'−':''}${brl(Math.abs(v))}</span></div>`;
@@ -381,7 +413,7 @@ function updateResult(){
   let acc = p, html = row('Valor de venda', p, '#6e93ff', 0);
   acc -= r.imp; html += row('Imposto', -r.imp, '#f0a63a', acc);
   acc -= r.com; html += row('Comissão', -r.com, '#f0a63a', acc);
-  acc -= r.tarifa; html += row(r.band.isFrete?'Frete':'Tarifa fixa', -r.tarifa, '#e46a5e', acc);
+  acc -= r.tarifa; html += row((r.band.isFrete?'Frete':'Tarifa fixa') + (r.ex && (r.band.isFrete?cfg.isFrete:cfg.isTarifa) ? ' (isento)' : ''), -r.tarifa, '#e46a5e', acc);
   acc -= r.custo; html += row('Custo fornecedor', -r.custo, '#a39e93', Math.max(acc,0));
   html += row('Lucro', r.lucro, r.lucro>=0?'#2fc27b':'#ff6b5f', 0);
   let verdict = '';
@@ -395,7 +427,7 @@ function updateResult(){
     <div class="big"><div><div class="l">Lucro bruto mensal</div><div class="v">${brl(r.mensal)}</div></div>
     <div style="text-align:right"><div class="l">Margem</div><div class="v" style="font-size:24px">${pct(r.margem)}</div></div></div>
     <div class="minis"><div><div class="l">Lucro unitário</div><div class="v">${brl(r.lucro)}</div></div><div><div class="l">Recebe líquido</div><div class="v">${brl(r.liquido)}</div></div><div><div class="l">Invest. cx master</div><div class="v">${brl(r.invest)}</div></div></div>
-    <div class="waterfall">${html}</div>${verdict}`;
+    <div class="waterfall">${html}</div>${verdict}${p ? (() => { const o = calc(draft, !r.ex); return `<div class="compare">${r.ex ? 'Depois dos 30 dias (sem isenção)' : 'Nos 30 dias de isenção'}: lucro un. <b>${brl(o.lucro)}</b> · margem <b>${pct(o.margem)}</b> · <b>${brl(o.mensal)}</b>/mês</div>`; })() : ''}`;
 }
 function save(){
   readDraft();
@@ -409,11 +441,13 @@ function persist(){ store.set(KEY, items); renderAll(); }
 /* ---------- Settings ---------- */
 function openSettings(){
   ['b1','b2','b3','frete'].forEach(k => $('#s_'+k).value = fmtIn(cfg[k]));
+  ['isTarifa','isImp','isCom','isFrete'].forEach(k => $('#s_'+k).checked = !!cfg[k]);
   $('#s_imp').value = fmtIn(cfg.imp); $('#s_com').value = fmtIn(cfg.com); $('#s_alvo').value = fmtIn(cfg.alvo);
   show('#settings');
 }
 function saveSettings(){
   ['b1','b2','b3','frete'].forEach(k => cfg[k] = num($('#s_'+k).value));
+  ['isTarifa','isImp','isCom','isFrete'].forEach(k => cfg[k] = $('#s_'+k).checked);
   cfg.imp = num($('#s_imp').value); cfg.com = num($('#s_com').value); cfg.alvo = num($('#s_alvo').value);
   store.set(SKEY, cfg); hide(); renderAll(); toast('Taxas atualizadas');
 }
@@ -477,6 +511,7 @@ $('#statusSel').addEventListener('click', e => { const b = e.target.closest('[da
 $('#btnSave').onclick = save;
 $('#btnDup').onclick = () => { readDraft(); const copy = Object.assign({}, draft, {id:uid(), ts:Date.now(), nome:(draft.nome||'')+' (cópia)', status:'NÃO AVALIADO'}); items.unshift(copy); persist(); openDrawer(copy.id); toast('Cópia criada'); };
 $('#btnDel').onclick = () => { if (!editing) return; if (!confirmInline('#btnDel')) return; items = items.filter(x=>x.id!==editing); persist(); hide(); toast('Produto excluído'); };
+$('#btnIsencao').onclick = () => { cfg.isencao = !cfg.isencao; store.set(SKEY, cfg); renderAll(); if (open==='#drawer') updateResult(); toast(cfg.isencao ? 'Isenção ligada' : 'Isenção desligada — valores normais'); };
 $('#btnSettings').onclick = openSettings; $('#btnSaveSettings').onclick = saveSettings;
 $('#btnWipe').onclick = () => { if (!confirmInline('#btnWipe')) return; items = []; persist(); hide(); toast('Todos os produtos foram apagados'); };
 $('#btnExport').onclick = exportXlsx;
