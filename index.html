@@ -199,7 +199,8 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
         <div class="f"><label>Vendas por mês</label><input id="p_vendas" inputmode="numeric" placeholder="0" /></div>
         <div class="f"><label>Qtd. caixa master</label><input id="p_cx" inputmode="numeric" placeholder="0" /></div>
         <div class="f"><label>Imposto</label><div class="inp"><input class="hs" id="p_imposto" inputmode="decimal" /><span class="suf">%</span></div></div>
-        <div class="f"><label>Comissão categoria (11–15%)</label><div class="inp"><input class="hs" id="p_comissao" inputmode="decimal" /><span class="suf">%</span></div></div>
+        <div class="f full"><label>Categoria na Amazon</label><select id="p_categoria"></select></div>
+        <div class="f"><label id="comLabel">Comissão (%)</label><div class="inp"><input class="hs" id="p_comissao" inputmode="decimal" /><span class="suf">%</span></div></div>
         <div class="f full" id="freteWrap"><label>Frete (produtos a partir de R$ 79)</label><div class="inp"><span class="pre">R$</span><input class="hp" id="p_frete" inputmode="decimal" placeholder="0,00" /></div></div>
       </div>
       <p class="hint" id="bandHint" style="margin:12px 0 0"></p>
@@ -249,10 +250,16 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
       <h4>Padrões para novos produtos</h4>
       <div class="fields">
         <div class="f"><label>Imposto padrão</label><div class="inp"><input class="hs" id="s_imp" inputmode="decimal" /><span class="suf">%</span></div></div>
-        <div class="f"><label>Comissão padrão</label><div class="inp"><input class="hs" id="s_com" inputmode="decimal" /><span class="suf">%</span></div></div>
+        <div class="f"><label>Comissão padrão (manual)</label><div class="inp"><input class="hs" id="s_com" inputmode="decimal" /><span class="suf">%</span></div></div>
+        <div class="f full"><label>Categoria padrão</label><select id="s_cat"></select></div>
         <div class="f"><label>Margem mínima desejada</label><div class="inp"><input class="hs" id="s_alvo" inputmode="decimal" /><span class="suf">%</span></div></div>
       </div>
       <p class="hint" style="margin-top:10px">A margem mínima é usada para sugerir se o produto vale a pena e para calcular o preço mínimo.</p>
+    </div>
+    <div class="sec">
+      <h4>Comissões por categoria (Amazon Brasil)</h4>
+      <p class="hint" style="margin:0 0 10px">Escolha a categoria em cada produto e a comissão é aplicada sozinha, já com a comissão mínima por item e as faixas de preço. Fonte: tabela oficial em venda.amazon.com.br/precos.</p>
+      <div id="catTable" style="font-size:13px;display:grid;grid-template-columns:1fr auto;gap:4px 12px"></div>
     </div>
     <div class="sec">
       <h4>Dados</h4>
@@ -269,7 +276,59 @@ a.link{color:var(--accent);font-weight:600;font-size:12px;text-decoration:none}
 <script>
 (() => {
 const KEY = 'viab.produtos.v1', SKEY = 'viab.config.v1';
-const DEF = { b1:5.65, b2:5.85, b3:6.05, frete:0, imp:4, com:12, alvo:15, isencao:false, isTarifa:true, isImp:false, isCom:false, isFrete:false };
+const DEF = { b1:5.65, b2:5.85, b3:6.05, frete:0, imp:4, com:12, cat:'', alvo:15, isencao:false, isTarifa:true, isImp:false, isCom:false, isFrete:false };
+// Tabela de comissões da Amazon Brasil (venda.amazon.com.br/precos).
+// pct = comissão; min = comissão mínima por item; ate/acima = faixa (pct até "ate", "acima" sobre o excedente)
+const CATS = [
+  {id:'comidas', nome:'Comidas e bebidas', pct:10, min:1},
+  {id:'linha_branca', nome:'Eletrodomésticos linha branca (inclui ar-condicionado)', pct:11, min:1},
+  {id:'saude', nome:'Saúde e cuidados pessoais', pct:12, min:1},
+  {id:'alcool', nome:'Bebidas alcoólicas', pct:11, min:1},
+  {id:'pneus', nome:'Pneus e rodas', pct:10, min:1},
+  {id:'industria', nome:'Indústria e Ciência', pct:12, min:1},
+  {id:'bebes', nome:'Produtos para bebês', pct:12, min:2},
+  {id:'pets', nome:'Produtos para animais de estimação', pct:12, min:2},
+  {id:'eletroport_cuidado', nome:'Eletroportáteis de cuidado pessoal', pct:12, min:2},
+  {id:'cozinha', nome:'Cozinha', pct:12, min:2},
+  {id:'jardim', nome:'Jardim e Piscina', pct:12, min:2},
+  {id:'brinquedos', nome:'Brinquedos e jogos', pct:12, min:2},
+  {id:'tv_audio', nome:'TV, áudio e cinema em casa', pct:10, min:2},
+  {id:'pc', nome:'PC', pct:12, min:2},
+  {id:'eletronicos_port', nome:'Eletrônicos portáteis', pct:13, min:2},
+  {id:'automotivo', nome:'Peças e acessórios automotivos', pct:12, min:2},
+  {id:'casa', nome:'Casa', pct:12, min:2},
+  {id:'beleza', nome:'Beleza', pct:13, min:2},
+  {id:'beleza_luxo', nome:'Beleza de luxo', pct:14, min:2},
+  {id:'celulares', nome:'Celulares', pct:11, min:2},
+  {id:'camera', nome:'Câmera e fotografia', pct:11, min:2},
+  {id:'games', nome:'Videogames e consoles', pct:11, min:2},
+  {id:'esportes', nome:'Esportes, aventura e lazer', pct:12, min:2},
+  {id:'ferramentas', nome:'Ferramentas e Construção', pct:11, min:2},
+  {id:'papelaria', nome:'Papelaria e Escritório', pct:13, min:2},
+  {id:'bagagem', nome:'Bagagem e acessórios de viagem', pct:14, min:2},
+  {id:'roupas', nome:'Roupas e acessórios', pct:14, min:2},
+  {id:'calcados', nome:'Calçados, bolsas e óculos escuros', pct:14, min:2},
+  {id:'relogios', nome:'Relógios', pct:13, min:2},
+  {id:'joias', nome:'Joias', pct:14, min:2},
+  {id:'livros', nome:'Livros', pct:15, min:2},
+  {id:'acess_eletronicos', nome:'Acessórios para eletrônicos e PC', pct:15, min:2, ate:100, acima:10},
+  {id:'moveis', nome:'Móveis', pct:15, min:2, ate:200, acima:10},
+  {id:'video', nome:'Vídeo e DVD', pct:15, min:2},
+  {id:'musica', nome:'Música (CDs, LPs etc.)', pct:15, min:2},
+  {id:'instrumentos', nome:'Instrumentos musicais e acessórios', pct:12, min:2},
+  {id:'demais', nome:'Demais categorias', pct:15, min:2}
+];
+const catById = id => CATS.find(c => c.id === id) || null;
+const catByName = n => { const s = String(n||'').trim().toLowerCase(); return s ? CATS.find(c => c.nome.toLowerCase() === s || c.id === s) || null : null; };
+const catDesc = c => c.ate ? `${c.pct}% até R$ ${c.ate} · ${c.acima}% acima` : `${c.pct}%`;
+// Comissão em R$ para um preço: por categoria (com mínimo e faixas) ou % manual
+function comissaoValor(it, price){
+  const c = catById(it.categoria);
+  if (!c) return price * num(it.comissao)/100;
+  if (price <= 0) return 0;
+  const v = c.ate ? Math.min(price, c.ate)*c.pct/100 + Math.max(0, price - c.ate)*c.acima/100 : price*c.pct/100;
+  return Math.max(v, c.min);
+}
 const store = {
   get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
@@ -303,11 +362,14 @@ function calc(it, isento){
   const ex = isento === undefined ? cfg.isencao : isento;
   const p = num(it.venda), g = num(it.custo), e = num(it.vendas), cx = num(it.cx);
   const t = (ex && cfg.isImp) ? 0 : num(it.imposto)/100;
-  const c = (ex && cfg.isCom) ? 0 : num(it.comissao)/100;
+  const comZero = ex && cfg.isCom;
+  const comFn = pp => comZero ? 0 : comissaoValor(it, pp);
+  const cat = catById(it.categoria);
+  const c = comZero ? 0 : (cat ? cat.pct : num(it.comissao))/100; // maior % possível (usada só como limite)
   const fee = pp => { const bb = band(pp); if (bb.isFrete) return (ex && cfg.isFrete) ? 0 : num(it.frete); return (ex && cfg.isTarifa) ? 0 : bb.fee; };
   const b = band(p);
   const tarifa = fee(p);
-  const imp = p*t, com = p*c;
+  const imp = p*t, com = comFn(p);
   const liquido = p - imp - com;           // = K na planilha
   const lucro = liquido - tarifa - g;      // = P
   const margem = p ? lucro/p : NaN;        // = Q
@@ -315,11 +377,12 @@ function calc(it, isento){
   const invest = cx * g;
   // preço mínimo para atingir a margem alvo (busca em centavos)
   let minPreco = null; const alvo = cfg.alvo/100;
-  if (1-t-c-alvo > 0) for (let cents = 100; cents <= 5000000; cents += 1){
-    const pp = cents/100, l = pp*(1-t-c) - fee(pp) - g;
+  const cMin = comZero ? 0 : cat ? (cat.ate ? cat.acima : cat.pct)/100 : c;
+  if (1-t-cMin-alvo > 0) for (let cents = 100; cents <= 5000000; cents += 1){
+    const pp = cents/100, l = pp*(1-t) - comFn(pp) - fee(pp) - g;
     if (l/pp >= alvo) { minPreco = pp; break; }
   }
-  return {p,imp,com,liquido,tarifa,lucro,margem,mensal,invest,band:b,minPreco,custo:g,ex};
+  return {p,imp,com,liquido,tarifa,lucro,margem,mensal,invest,band:b,minPreco,custo:g,ex,cat};
 }
 const statusKey = s => s==='APROVADO'?'APROVADO':s==='REPROVADO'?'REPROVADO':'NAO';
 const tone = m => !isFinite(m) ? '' : m >= cfg.alvo/100 ? 'pos' : m > 0 ? 'mid' : 'neg';
@@ -358,7 +421,7 @@ function renderList(){
   $('#list').innerHTML = '<div class="grid">' + rows.map(({i,r}) => {
     const p = r.p || 1, w = v => Math.max(0, v/p*100);
     return `<article class="card" data-id="${i.id}">
-      <div class="head"><div><h3>${esc(i.nome)||'<span style="color:var(--muted)">Sem nome</span>'}</h3><div class="sub">${[i.codigo,i.fornecedor].filter(Boolean).map(esc).join(' · ')||'&nbsp;'}</div></div>
+      <div class="head"><div><h3>${esc(i.nome)||'<span style="color:var(--muted)">Sem nome</span>'}</h3><div class="sub">${[i.codigo,i.fornecedor].filter(Boolean).map(esc).join(' · ')||'&nbsp;'}</div><div class="sub">${r.cat ? esc(r.cat.nome) + ' · ' + catDesc(r.cat) : '<span style="color:var(--warn)">Sem categoria · comissão ' + esc(fmtIn(num(i.comissao))) + '%</span>'}</div></div>
       <span class="pill ${statusKey(i.status)}">${esc(i.status||'NÃO AVALIADO')}</span></div>
       <div class="metrics">
         <div class="m"><div class="l">Venda</div><div class="v">${brl(r.p)}</div></div>
@@ -386,14 +449,28 @@ function renderIsencao(){
 function renderAll(){ renderIsencao(); renderKpis(); renderChips(); renderList(); $('#fornList').innerHTML = [...new Set(items.map(i=>i.fornecedor).filter(Boolean))].map(f=>`<option value="${esc(f)}">`).join(''); }
 
 /* ---------- Drawer ---------- */
-const F = ['nome','codigo','fornecedor','link','venda','custo','vendas','cx','imposto','comissao','frete','obs'];
+const F = ['nome','codigo','fornecedor','link','categoria','venda','custo','vendas','cx','imposto','comissao','frete','obs'];
+const catOptions = manualLabel => `<option value="">${manualLabel}</option>` + CATS.map(c => `<option value="${c.id}">${esc(c.nome)} — ${catDesc(c)}</option>`).join('');
+function syncComissaoField(){
+  const c = catById($('#p_categoria').value), inp = $('#p_comissao');
+  if (c){
+    inp.value = fmtIn(c.pct); inp.disabled = true;
+    $('#comLabel').textContent = `Comissão da categoria (mín. R$ ${c.min})`;
+  } else {
+    inp.disabled = false;
+    $('#comLabel').textContent = 'Comissão manual (%)';
+  }
+}
 const NUMF = ['venda','custo','vendas','cx','imposto','comissao','frete'];
 function openDrawer(id){
   editing = id || null;
-  const base = id ? items.find(x=>x.id===id) : {nome:'',codigo:'',fornecedor:'',link:'',venda:'',custo:'',vendas:'',cx:'',imposto:cfg.imp,comissao:cfg.com,frete:cfg.frete||'',status:'NÃO AVALIADO',obs:''};
+  const defCat = catById(cfg.cat);
+  const base = id ? items.find(x=>x.id===id) : {nome:'',codigo:'',fornecedor:'',link:'',categoria:defCat?defCat.id:'',venda:'',custo:'',vendas:'',cx:'',imposto:cfg.imp,comissao:defCat?defCat.pct:cfg.com,frete:cfg.frete||'',status:'NÃO AVALIADO',obs:''};
   draft = JSON.parse(JSON.stringify(base));
   $('#dTitle').textContent = id ? 'Editar produto' : 'Novo produto';
   F.forEach(k => { $('#p_'+k).value = NUMF.includes(k) ? fmtIn(draft[k]) : (draft[k]||''); });
+  if (!catById($('#p_categoria').value)) $('#p_categoria').value = '';
+  syncComissaoField();
   $('#btnDel').style.visibility = id ? 'visible' : 'hidden';
   $('#btnDup').style.display = id ? '' : 'none';
   setStatus(draft.status); updateResult();
@@ -443,20 +520,22 @@ function openSettings(){
   ['b1','b2','b3','frete'].forEach(k => $('#s_'+k).value = fmtIn(cfg[k]));
   ['isTarifa','isImp','isCom','isFrete'].forEach(k => $('#s_'+k).checked = !!cfg[k]);
   $('#s_imp').value = fmtIn(cfg.imp); $('#s_com').value = fmtIn(cfg.com); $('#s_alvo').value = fmtIn(cfg.alvo);
+  $('#s_cat').value = catById(cfg.cat) ? cfg.cat : '';
   show('#settings');
 }
 function saveSettings(){
   ['b1','b2','b3','frete'].forEach(k => cfg[k] = num($('#s_'+k).value));
   ['isTarifa','isImp','isCom','isFrete'].forEach(k => cfg[k] = $('#s_'+k).checked);
   cfg.imp = num($('#s_imp').value); cfg.com = num($('#s_com').value); cfg.alvo = num($('#s_alvo').value);
+  cfg.cat = $('#s_cat').value;
   store.set(SKEY, cfg); hide(); renderAll(); toast('Taxas atualizadas');
 }
 
 /* ---------- Import / Export ---------- */
 function exportXlsx(){
   if (!window.XLSX){ toast('Carregando o exportador… tente de novo em instantes'); return; }
-  const header = ['LINK DO ANÚNCIO REFERÊNCIA','NOME DO PRODUTO','CODIGO','VALOR VENDA','VENDAS/MÊS','QTD CX MASTER','CUSTO FORNECEDOR','FORNECEDOR','IMPOSTO','COMISSÃO CATEGORIA','TOTAL APÓS IMPOSTO + COMISSÃO','TARIFA / FRETE','LUCRO BRUTO UNIT','MARGEM','LUCRO BRUTO MENSAL','OBSERVACOES','APROVADO / REPROVADO'];
-  const data = [header, ...items.map(i => { const r = calc(i); return [i.link,i.nome,i.codigo,r.p,num(i.vendas),num(i.cx),r.custo,i.fornecedor,num(i.imposto)/100,num(i.comissao)/100,+r.liquido.toFixed(2),+r.tarifa.toFixed(2),+r.lucro.toFixed(2),isFinite(r.margem)?+r.margem.toFixed(4):'',+r.mensal.toFixed(2),i.obs,i.status]; })];
+  const header = ['LINK DO ANÚNCIO REFERÊNCIA','NOME DO PRODUTO','CODIGO','VALOR VENDA','VENDAS/MÊS','QTD CX MASTER','CUSTO FORNECEDOR','FORNECEDOR','IMPOSTO','COMISSÃO CATEGORIA','TOTAL APÓS IMPOSTO + COMISSÃO','TARIFA / FRETE','LUCRO BRUTO UNIT','MARGEM','LUCRO BRUTO MENSAL','OBSERVACOES','APROVADO / REPROVADO','CATEGORIA'];
+  const data = [header, ...items.map(i => { const r = calc(i); return [i.link,i.nome,i.codigo,r.p,num(i.vendas),num(i.cx),r.custo,i.fornecedor,num(i.imposto)/100,r.p?+(r.com/r.p).toFixed(4):num(i.comissao)/100,+r.liquido.toFixed(2),+r.tarifa.toFixed(2),+r.lucro.toFixed(2),isFinite(r.margem)?+r.margem.toFixed(4):'',+r.mensal.toFixed(2),i.obs,i.status,r.cat?r.cat.nome:'']; })];
   const ws = XLSX.utils.aoa_to_sheet(data);
   ws['!cols'] = header.map((h,ix)=>({wch: ix===0||ix===1||ix===15 ? 30 : 16}));
   for (let R=1; R<data.length; R++){
@@ -479,13 +558,14 @@ function importFile(file){
       if (h < 0) { toast('Não encontrei a coluna "NOME DO PRODUTO"'); return; }
       const head = rows[h].map(c => String(c).toUpperCase());
       const col = (...keys) => head.findIndex(c => keys.some(k => c.includes(k)));
-      const C = { link:col('LINK'), nome:col('NOME DO PRODUTO'), codigo:col('CODIGO','CÓDIGO'), venda:col('VALOR VENDA'), vendas:col('VENDAS/M'), cx:col('CX MASTER'), custo:col('CUSTO FORNECEDOR'), fornecedor:head.findIndex(c=>c==='FORNECEDOR'), imposto:col('IMPOSTO'), comissao:col('COMISS'), obs:col('OBSERVA'), status:col('APROVADO') };
+      const C = { link:col('LINK'), nome:col('NOME DO PRODUTO'), codigo:col('CODIGO','CÓDIGO'), venda:col('VALOR VENDA'), vendas:col('VENDAS/M'), cx:col('CX MASTER'), custo:col('CUSTO FORNECEDOR'), fornecedor:head.findIndex(c=>c==='FORNECEDOR'), imposto:col('IMPOSTO'), comissao:col('COMISS'), obs:col('OBSERVA'), status:col('APROVADO'), categoria:head.findIndex(c=>c.trim()==='CATEGORIA') };
       const pc = v => { const n = num(v); return n>0 && n<1 ? +(n*100).toFixed(2) : n; };
       const g = (r,k) => C[k] >= 0 ? r[C[k]] : '';
       const novos = rows.slice(h+1).filter(r => String(g(r,'nome')).trim() || num(g(r,'venda'))).map((r,ix) => {
         const linkVal = String(g(r,'link')).trim();
-        return { id:uid(), ts:Date.now()-ix, link: /^https?:/i.test(linkVal)?linkVal:'', nome:String(g(r,'nome')).trim(), codigo:String(g(r,'codigo')).trim(), fornecedor:String(g(r,'fornecedor')).trim(),
-          venda:num(g(r,'venda')), vendas:num(g(r,'vendas')), cx:num(g(r,'cx')), custo:num(g(r,'custo')), imposto: g(r,'imposto')===''?cfg.imp:pc(g(r,'imposto')), comissao: g(r,'comissao')===''?cfg.com:pc(g(r,'comissao')),
+        const catImp = catByName(g(r,'categoria'));
+        return { id:uid(), ts:Date.now()-ix, categoria: catImp?catImp.id:'', link: /^https?:/i.test(linkVal)?linkVal:'', nome:String(g(r,'nome')).trim(), codigo:String(g(r,'codigo')).trim(), fornecedor:String(g(r,'fornecedor')).trim(),
+          venda:num(g(r,'venda')), vendas:num(g(r,'vendas')), cx:num(g(r,'cx')), custo:num(g(r,'custo')), imposto: g(r,'imposto')===''?cfg.imp:pc(g(r,'imposto')), comissao: catImp?catImp.pct:(g(r,'comissao')===''?cfg.com:pc(g(r,'comissao'))),
           frete:cfg.frete||'', obs:String(g(r,'obs')).trim(), status:(['APROVADO','REPROVADO'].includes(String(g(r,'status')).trim().toUpperCase())?String(g(r,'status')).trim().toUpperCase():'NÃO AVALIADO') };
       });
       if (!novos.length){ toast('Nenhum produto preenchido na planilha'); return; }
@@ -507,6 +587,10 @@ $('#list').addEventListener('click', e => { const c = e.target.closest('.card');
 $('#chips').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b){ filter=b.dataset.f; renderChips(); renderList(); } });
 $('#q').oninput = renderList; $('#sort').onchange = renderList;
 document.querySelectorAll('#drawer input, #drawer textarea').forEach(el => el.addEventListener('input', updateResult));
+$('#p_categoria').innerHTML = catOptions('Sem categoria — digitar % manual');
+$('#s_cat').innerHTML = catOptions('Nenhuma (usar comissão padrão manual)');
+$('#catTable').innerHTML = CATS.map(c => `<span>${esc(c.nome)}</span><b style="text-align:right;white-space:nowrap">${catDesc(c)} <span style="color:var(--muted);font-weight:500">· mín. R$ ${c.min}</span></b>`).join('');
+$('#p_categoria').addEventListener('change', () => { syncComissaoField(); updateResult(); });
 $('#statusSel').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) setStatus(b.dataset.s); });
 $('#btnSave').onclick = save;
 $('#btnDup').onclick = () => { readDraft(); const copy = Object.assign({}, draft, {id:uid(), ts:Date.now(), nome:(draft.nome||'')+' (cópia)', status:'NÃO AVALIADO'}); items.unshift(copy); persist(); openDrawer(copy.id); toast('Cópia criada'); };
